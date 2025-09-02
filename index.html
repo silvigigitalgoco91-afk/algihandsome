@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Token Manager</title>
+  <style>
+    body,html {margin:0;padding:0;height:100%;overflow:hidden;
+      font-family: Arial, sans-serif;color:#fff;text-align:center;}
+    #bg-video {position:fixed;top:0;left:0;min-width:100%;min-height:100%;
+      object-fit:cover;z-index:-1;}
+    .logo {width:120px;margin:20px auto;display:block;
+      border-radius:50%;box-shadow:0 0 20px #00ff99;}
+    .card {max-width:400px;margin:20px auto;padding:25px;
+      border-radius:20px;background: rgba(0,0,0,0.6);
+      box-shadow:0 0 25px rgba(0,255,153,0.5);}
+    h1 {color:#00ff99;margin-bottom:15px;}
+    input,button {padding:12px;margin:8px;border-radius:10px;border:none;
+      font-size:16px;outline:none;}
+    input {width:280px;text-align:center;}
+    button {width:300px;background:#00ff99;cursor:pointer;font-weight:bold;
+      transition:0.2s;display:block;margin:10px auto;}
+    button:hover {background:#00cc77;transform:scale(1.05);}
+    .hidden {display:none;}
+    .result {margin-top:15px;font-weight:bold;}
+  </style>
+</head>
+<body>
+
+  <video autoplay muted loop id="bg-video">
+    <source src="https://files.catbox.moe/sj3ux5.mp4" type="video/mp4">
+  </video>
+
+  <img src="https://files.catbox.moe/r05p5k.jpg" class="logo" alt="Logo">
+
+  <!-- Login -->
+  <div id="loginCard" class="card">
+    <h1>🔐 Login</h1>
+    <input type="text" id="username" placeholder="Username"><br>
+    <input type="password" id="password" placeholder="Password"><br>
+    <button onclick="login()">Login</button>
+    <div id="loginResult" class="result"></div>
+  </div>
+
+  <!-- Create Account (hanya muncul kalau login adel) -->
+  <div id="createCard" class="card hidden">
+    <h1>👤 Create Account</h1>
+    <input type="text" id="newUser" placeholder="Username baru"><br>
+    <input type="password" id="newPass" placeholder="Password baru"><br>
+    <button onclick="createAccount()">Create</button>
+    <button onclick="backToPanel()">⬅ Back</button>
+    <div id="createResult" class="result"></div>
+  </div>
+
+  <!-- Token Manager -->
+  <div id="tokenCard" class="card hidden">
+    <h1>🔑 Token Manager</h1>
+    <input type="text" id="tokenInput" placeholder="Masukkan token baru...">
+    <button onclick="addToken()">➕ Add Token</button>
+    <button onclick="deleteToken()">🗑 Delete Token</button>
+    <button onclick="logout()">🚪 Logout</button>
+    <div id="result" class="result"></div>
+    <div id="adminPanel" class="hidden">
+      <button onclick="showCreateCard()">➕ Create Account</button>
+    </div>
+  </div>
+
+<script>
+/* ===== CONFIG ===== */
+const GITHUB_USER = "akbarz65";       
+const GITHUB_REPO = "Create";             
+const GITHUB_FILE_ACCOUNTS = "accounts.json";
+const GITHUB_REPO_TOKEN = "Fornes";       
+const GITHUB_FILE_TOKENS = "token.json";
+const GITHUB_PAT = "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";        
+
+/* ===== HELPERS ===== */
+async function fetchFile(repo, path){
+  const r = await fetch(https://api.github.com/repos/akbarz65/Create/contents/accounts.json, {
+    headers: { Authorization: token ${GITHUB_PAT} }
+  });
+  if(!r.ok) throw new Error("Fetch gagal");
+  return await r.json();
+}
+async function updateFile(repo, path, content, sha){
+  await fetch(https://api.github.com/repos/akbarz65/Fornes/contents/token.json, {
+    method:"PUT",
+    headers: {Authorization:token ${GITHUB_PAT},"Content-Type":"application/json"},
+    body: JSON.stringify({
+      message:"update "+path,
+      content:btoa(unescape(encodeURIComponent(JSON.stringify(content,null,2)))),
+      sha
+    })
+  });
+}
+
+/* ===== LOGIN ===== */
+async function login(){
+  let u=document.getElementById("username").value.trim();
+  let p=document.getElementById("password").value.trim();
+  try{
+    let file=await fetchFile(GITHUB_REPO,GITHUB_FILE_ACCOUNTS);
+    let accounts=JSON.parse(decodeURIComponent(escape(atob(file.content))));
+    let acc=accounts.accounts.find(x=>x.username===u && x.password===p);
+    if(!acc) return showLogin("❌ Salah username/password","red");// lock per device
+    if(acc.device && acc.device!==navigator.userAgent) 
+      return showLogin("⚠️ Akun ini aktif di device lain!","yellow");
+
+    acc.device=navigator.userAgent;
+    await updateFile(GITHUB_REPO,GITHUB_FILE_ACCOUNTS,accounts,file.sha);
+
+    document.getElementById("loginCard").classList.add("hidden");
+    document.getElementById("tokenCard").classList.remove("hidden");
+    showLogin("✅ Login sukses!","lime");
+
+    // kalau login adel => munculin panel create account
+    if(u==="adel" && p==="adel"){
+      document.getElementById("adminPanel").classList.remove("hidden");
+    }
+  }catch(e){showLogin("❌ Error login: "+e.message,"red")}
+}
+function logout(){
+  document.getElementById("tokenCard").classList.add("hidden");
+  document.getElementById("loginCard").classList.remove("hidden");
+  document.getElementById("adminPanel").classList.add("hidden");
+}
+
+/* ===== CREATE ACCOUNT (hanya admin) ===== */
+async function createAccount(){
+  let u=document.getElementById("newUser").value.trim();
+  let p=document.getElementById("newPass").value.trim();
+  if(!u||!p) return showCreate("❌ Isi semua field!","red");
+
+  try{
+    let file=await fetchFile(GITHUB_REPO,GITHUB_FILE_ACCOUNTS);
+    let accounts=JSON.parse(decodeURIComponent(escape(atob(file.content))));
+    if(accounts.accounts.find(x=>x.username===u)) 
+      return showCreate("⚠️ Username sudah ada!","yellow");
+
+    accounts.accounts.push({username:u,password:p,device:""});
+    await updateFile(GITHUB_REPO,GITHUB_FILE_ACCOUNTS,accounts,file.sha);
+    showCreate("✅ Akun berhasil dibuat!","lime");
+  }catch(e){showCreate("❌ Error: "+e.message,"red")}
+}
+function showCreateCard(){
+  document.getElementById("tokenCard").classList.add("hidden");
+  document.getElementById("createCard").classList.remove("hidden");
+}
+function backToPanel(){
+  document.getElementById("createCard").classList.add("hidden");
+  document.getElementById("tokenCard").classList.remove("hidden");
+}
+
+/* ===== TOKEN MANAGER ===== */
+async function addToken(){
+  let t=document.getElementById("tokenInput").value.trim();
+  if(!t) return showResult("❌ Masukkan token!","red");
+  try{
+    let file=await fetchFile(GITHUB_REPO_TOKEN,GITHUB_FILE_TOKENS);
+    let tokens=JSON.parse(decodeURIComponent(escape(atob(file.content))));
+    if(tokens.tokens.includes(t)) return showResult("⚠️ Token sudah ada!","yellow");
+    tokens.tokens.push(t);
+    await updateFile(GITHUB_REPO_TOKEN,GITHUB_FILE_TOKENS,tokens,file.sha);
+    showResult("✅ Token ditambahkan!","lime");
+  }catch(e){showResult("❌ Error: "+e.message,"red")}
+}
+async function deleteToken(){
+  let t=document.getElementById("tokenInput").value.trim();
+  if(!t) return showResult("❌ Masukkan token!","red");
+  try{
+    let file=await fetchFile(GITHUB_REPO_TOKEN,GITHUB_FILE_TOKENS);
+    let tokens=JSON.parse(decodeURIComponent(escape(atob(file.content))));
+    tokens.tokens=tokens.tokens.filter(x=>x!==t);
+    await updateFile(GITHUB_REPO_TOKEN,GITHUB_FILE_TOKENS,tokens,file.sha);
+    showResult("✅ Token dihapus!","lime");
+  }catch(e){showResult("❌ Error: "+e.message,"red")}
+}
+
+/* ===== UI MSG ===== */
+function showCreate(msg,color){let e=document.getElementById("createResult");e.innerText=msg;e.style.color=color;}
+function showLogin(msg,color){let e=document.getElementById("loginResult");e.innerText=msg;e.style.color=color;}
+function showResult(msg,color){let e=document.getElementById("result");e.innerText=msg;e.style.color=color;}
+</script>
+</body>
+</html>
